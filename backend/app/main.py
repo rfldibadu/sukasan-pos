@@ -60,6 +60,8 @@ def run_startup_schema_migrations():
         )
         """,
         "INSERT INTO app_settings (key, value) VALUES ('void_pin', '0852') ON CONFLICT (key) DO NOTHING",
+        "INSERT INTO app_settings (key, value) VALUES ('wifi_ssid', 'Sukasan') ON CONFLICT (key) DO NOTHING",
+        "INSERT INTO app_settings (key, value) VALUES ('wifi_password', 'Buttercloud') ON CONFLICT (key) DO NOTHING",
     ]
     try:
         with engine.begin() as conn:

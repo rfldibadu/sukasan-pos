@@ -4,12 +4,14 @@
     <meta charset="utf-8">
     <style>
         @page {
-            size: 80mm 220mm;
-            margin: 4mm;
+            size: 80mm 160mm;
+            margin: 2.5mm 3.5mm;
         }
         body {
-            font-family: Helvetica, Arial, sans-serif;
+            font-family: Courier, monospace;
             font-size: 8pt;
+            font-weight: bold;
+            line-height: 1.05;
             color: #111111;
             margin: 0;
             padding: 0;
@@ -18,51 +20,60 @@
         .text-right { text-align: right; }
         .text-left { text-align: left; }
         .bold { font-weight: bold; }
-        .muted { color: #666666; font-size: 7.5pt; }
-        
-        /* Layout Tables */
+
         table {
             width: 100%;
             border-collapse: collapse;
-            margin-bottom: 4px;
+            margin-bottom: 1px;
         }
         td {
-            padding: 2px 0;
+            padding: 0.5px 0;
             vertical-align: top;
+            font-weight: bold;
+            line-height: 1.05;
         }
-        
-        /* Separator Line */
+
+        /* Explicit dotted/dashed separator lines that xhtml2pdf renders 100% reliably */
         .divider {
-            border-top: 1px dashed #cccccc;
-            margin: 6px 0;
+            text-align: center;
+            font-family: Courier, monospace;
+            font-size: 8pt;
+            font-weight: bold;
+            color: #111111;
+            letter-spacing: 0.5px;
+            margin: 1.5px 0;
+            line-height: 1.0;
+            overflow: hidden;
+            white-space: nowrap;
         }
 
         .header-title {
-            font-size: 11pt;
+            font-size: 12pt;
             font-weight: bold;
-            margin-bottom: 2px;
+            letter-spacing: 1px;
+            margin-bottom: 1px;
+            line-height: 1.1;
         }
         .header-subtitle {
-            font-size: 8pt;
-            color: #444444;
-            margin-bottom: 6px;
-        }
-        .order-type {
-            font-size: 9.5pt;
+            font-size: 7.5pt;
             font-weight: bold;
-            margin: 6px 0;
+            color: #111111;
+            margin-bottom: 1px;
+            line-height: 1.1;
         }
         .item-row td {
-            padding-top: 3px;
+            padding-top: 1px;
         }
         .sub-item td {
             padding-left: 8px;
-            color: #555555;
+            color: #111111;
             font-size: 7.5pt;
-        }
-        .grand-total {
-            font-size: 10pt;
             font-weight: bold;
+        }
+        .grand-total td {
+            font-size: 9.5pt;
+            font-weight: bold;
+            padding-top: 1.5px;
         }
     </style>
 </head>
@@ -70,121 +81,132 @@
 
     <!-- Header Section -->
     <div class="text-center">
-        <div class="header-title">Sukasan Coffee</div>
-        <div class="header-subtitle">Jl. Achmad Nadjamuddin No.21</div>
-        <div class="order-type">
-            {{ order_type_display }} 
-            {% if order.customer_name %} / {{ order.customer_name }} {% endif %}
-        </div>
+        <div class="header-title">SUKASAN COFFEE</div>
+        <div class="header-subtitle">Jl. Achmad Nadjamuddin No.21, Dulalowo Timur, Kota Tengah</div>
     </div>
 
-    <div class="divider"></div>
+    <div class="divider">------------------------------------------</div>
 
-    <!-- Metadata Section -->
+    <!-- Centered Date / Time -->
+    <div class="text-center bold" style="margin: 1px 0;">
+        {{ order.created_at.strftime('%d/%m/%Y %H:%M') }}
+    </div>
+
+    <!-- 2x2 Metadata Section (ORDER / CASHIER / TYPE / NAME) -->
     <table>
         <tr>
-            <td class="muted">Date</td>
-            <td class="text-right muted">Cashier</td>
+            <td>ORDER: {{ order_code | upper }}</td>
+            <td class="text-right">CASHIER: {{ cashier_name | upper }}</td>
         </tr>
         <tr>
-            <td class="bold">{{ order.created_at.strftime('%b %d %Y %H:%M') }}</td>
-            <td class="text-right bold">{{ cashier_name }}</td>
-        </tr>
-        <tr>
-            <td class="muted" style="padding-top: 4px;">Trx ID</td>
-            <td class="text-right muted" style="padding-top: 4px;">Order Status</td>
-        </tr>
-        <tr>
-            <td class="bold">{{ str(order.id)[:18].upper() }}</td>
-            <td class="text-right bold">{{ order.status.value | upper }}</td>
+            <td>TYPE: {{ order_type_display | upper }}</td>
+            <td class="text-right">NAME: {{ customer_name | upper }}</td>
         </tr>
     </table>
 
-    <div class="divider"></div>
+    <div class="divider">------------------------------------------</div>
 
     <!-- Items Section -->
     <table>
     {% for item in items %}
     <tr class="item-row">
-        <td class="bold">
-            {{ item.product_name }} {% if item.quantity > 1 %}x{{ item.quantity }}{% endif %}
+        <td>
+            {{ item.product_name | upper }}{% if item.quantity > 1 %} (X{{ item.quantity }}){% endif %}
         </td>
-        <td class="text-right bold">
-            Rp{{ "{:,.0f}".format(item.line_total).replace(',', '.') }}
+        <td class="text-right">
+            RP{{ "{:,.0f}".format(item.line_total).replace(',', '.') }}
         </td>
     </tr>
-    
+
     <!-- Add-ons Listing -->
     {% for addon in item.addons %}
     <tr class="sub-item">
-        <td style="padding-left: 8px; color: #555555;">+ {{ addon.name }}</td>
-        <td class="text-right" style="color: #555555;">
-            Rp{{ "{:,.0f}".format(addon.price).replace(',', '.') }}
+        <td style="padding-left: 8px;">+ {{ addon.name | upper }}</td>
+        <td class="text-right">
+            RP{{ "{:,.0f}".format(addon.price).replace(',', '.') }}
         </td>
     </tr>
     {% endfor %}
 
-    <!-- Notes Listing -->
+    <!-- Notes Listing (Label uppercase, note value preserves original case) -->
     {% if item.item_notes %}
     <tr class="sub-item">
-        <td colspan="2" style="padding-left: 8px; color: #777777;">
-            Notes: {{ item.item_notes }}
+        <td colspan="2" style="padding-left: 8px;">
+            NOTES: {{ item.item_notes }}
         </td>
     </tr>
     {% endif %}
     {% endfor %}
     </table>
 
-    <div class="divider"></div>
+    <div class="divider">==========================================</div>
 
-    <!-- Payment Details -->
-    <div class="bold" style="margin-bottom: 4px;">Payment Details</div>
+    <!-- Totals Section -->
     <table>
         <tr>
-            <td>Subtotal</td>
-            <td class="text-right">Rp{{ "{:,.0f}".format(order.subtotal_amount).replace(',', '.') }}</td>
+            <td>SUBTOTAL:</td>
+            <td class="text-right">RP{{ "{:,.0f}".format(order.subtotal_amount).replace(',', '.') }}</td>
         </tr>
         {% if order.discount_amount > 0 %}
         <tr>
-            <td>Discount</td>
-            <td class="text-right">-Rp{{ "{:,.0f}".format(order.discount_amount).replace(',', '.') }}</td>
+            <td>DISCOUNT:</td>
+            <td class="text-right">-RP{{ "{:,.0f}".format(order.discount_amount).replace(',', '.') }}</td>
         </tr>
         {% endif %}
         <tr class="grand-total">
-            <td style="padding-top: 4px;">Total</td>
-            <td class="text-right" style="padding-top: 4px;">Rp{{ "{:,.0f}".format(order.total_amount).replace(',', '.') }}</td>
+            <td>TOTAL:</td>
+            <td class="text-right">RP{{ "{:,.0f}".format(order.total_amount).replace(',', '.') }}</td>
         </tr>
     </table>
 
-    <div class="divider"></div>
+    <div class="divider">------------------------------------------</div>
 
-    <!-- Payment Method -->
-    <div class="bold" style="margin-bottom: 4px;">Payment Method</div>
+    <!-- Payment Section -->
     <table>
         <tr>
-            <td>{{ order.payment_method.value | upper if order.payment_method else 'CASH' }}</td>
-            <td class="text-right">Rp{{ "{:,.0f}".format(order.cash_amount_received or order.total_amount).replace(',', '.') }}</td>
+            <td>PAYMENT METHOD:</td>
+            <td class="text-right">
+                {% if order.payment_status.value == 'unpaid' %}
+                    OPEN BILL
+                {% elif order.payment_method %}
+                    {{ order.payment_method.value | upper }}
+                {% else %}
+                    CASH
+                {% endif %}
+            </td>
         </tr>
-        {% if order.change_given is not none %}
-        <tr>
-            <td>Change</td>
-            <td class="text-right">Rp{{ "{:,.0f}".format(order.change_given).replace(',', '.') }}</td>
+        {% if order.payment_breakdown %}
+        {% for part in order.payment_breakdown %}
+        <tr class="sub-item">
+            <td style="padding-left: 8px;">&bull; {{ part.payment_method | upper }}</td>
+            <td class="text-right">RP{{ "{:,.0f}".format(part.amount).replace(',', '.') }}</td>
         </tr>
+        {% endfor %}
         {% endif %}
+        <tr>
+            <td>AMOUNT PAID:</td>
+            <td class="text-right">
+                RP{{ "{:,.0f}".format(amount_paid).replace(',', '.') }}
+            </td>
+        </tr>
+        <tr>
+            <td>CHANGE:</td>
+            <td class="text-right">RP{{ "{:,.0f}".format(order.change_given or 0).replace(',', '.') }}</td>
+        </tr>
     </table>
 
-    <div class="divider"></div>
+    <div class="divider">------------------------------------------</div>
 
     <!-- Footer -->
-    <div class="text-center" style="margin-top: 8px;">
-        <div class="bold" style="letter-spacing: 1px;">PAID</div>
-        <div class="muted" style="margin-top: 2px;">{{ order.created_at.strftime('%b %d %Y - %H:%M') }}</div>
-        <div style="margin-top: 6px; font-weight: bold;">Thank you for your order!</div>
+    <div class="text-center" style="margin-top: 2px; line-height: 1.15;">
+        <div>WIFI: {{ wifi_ssid }}</div>
+        <div>PASSWORD: {{ wifi_password }}</div>
+        <div style="margin-top: 2px;">THANK YOU FOR YOUR ORDER!</div>
 
-        <!-- Sukasan Logo -->
+        <!-- New Sukasan Cat Coffee Logo -->
         {% if logo_base64 %}
-        <div style="margin-top: 10px;">
-            <img src="data:image/png;base64,{{ logo_base64 }}" style="width: 20mm; height: auto;" />
+        <div style="margin-top: 4px;">
+            <img src="data:image/png;base64,{{ logo_base64 }}" style="width: 21mm; height: auto;" />
         </div>
         {% endif %}
     </div>

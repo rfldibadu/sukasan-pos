@@ -12,6 +12,10 @@ router = APIRouter(prefix="/settings", tags=["Settings"])
 
 DEFAULT_VOID_PIN = "0852"
 VOID_PIN_KEY = "void_pin"
+WIFI_SSID_KEY = "wifi_ssid"
+WIFI_PASSWORD_KEY = "wifi_password"
+DEFAULT_WIFI_SSID = "Sukasan"
+DEFAULT_WIFI_PASSWORD = "Buttercloud"
 
 
 class VoidPinUpdateIn(BaseModel):
@@ -20,6 +24,11 @@ class VoidPinUpdateIn(BaseModel):
 
 class VoidPinVerifyIn(BaseModel):
     pin: str = Field(..., min_length=1, max_length=12)
+
+
+class ReceiptWifiUpdateIn(BaseModel):
+    wifi_ssid: str = Field(..., min_length=1, max_length=64)
+    wifi_password: str = Field(..., min_length=1, max_length=64)
 
 
 def get_stored_void_pin(db: Session) -> str:
@@ -92,3 +101,50 @@ def verify_void_pin(
             detail="Invalid authorization PIN.",
         )
     return {"valid": True}
+
+
+@router.get("/receipt-wifi")
+def get_receipt_wifi(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Returns the configured WiFi SSID and Password printed on receipts."""
+    ssid_row = db.query(AppSetting).filter(AppSetting.key == WIFI_SSID_KEY).first()
+    pwd_row = db.query(AppSetting).filter(AppSetting.key == WIFI_PASSWORD_KEY).first()
+    return {
+        "wifi_ssid": ssid_row.value if ssid_row and ssid_row.value else DEFAULT_WIFI_SSID,
+        "wifi_password": pwd_row.value if pwd_row and pwd_row.value else DEFAULT_WIFI_PASSWORD,
+    }
+
+
+@router.put("/receipt-wifi")
+def update_receipt_wifi(
+    payload: ReceiptWifiUpdateIn,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Updates the WiFi SSID and Password printed on receipts."""
+    ssid_val = payload.wifi_ssid.strip()
+    pwd_val = payload.wifi_password.strip()
+    if not ssid_val or not pwd_val:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="WiFi SSID and Password cannot be empty.",
+        )
+
+    now = datetime.now(timezone.utc)
+    for k, v in ((WIFI_SSID_KEY, ssid_val), (WIFI_PASSWORD_KEY, pwd_val)):
+        row = db.query(AppSetting).filter(AppSetting.key == k).first()
+        if row:
+            row.value = v
+            row.updated_at = now
+        else:
+            db.add(AppSetting(key=k, value=v, updated_at=now))
+
+    db.commit()
+    return {
+        "status": "success",
+        "message": "Receipt WiFi settings updated successfully.",
+        "wifi_ssid": ssid_val,
+        "wifi_password": pwd_val,
+    }

@@ -5,7 +5,9 @@ import Image from "next/image";
 import {
   AlertTriangle,
   Banknote,
+  Bluetooth,
   Check,
+  Download,
   Plus,
   Printer,
   QrCode,
@@ -22,6 +24,10 @@ import { POSProduct } from "@/app/pos/_internal/usecases/pos";
 import { useGetAddOns } from "@/app/pos/_internal/hooks/use-get-pos-products";
 import { SearchableSelect } from "@/main/components/ui/searchable-select";
 import { axiosHttpPrivate } from "@/main/lib/axios";
+import {
+  getConnectedPrinterName,
+  printReceiptViaBluetooth,
+} from "@/main/utils/bluetooth-printer";
 
 const SUGAR_OPTIONS = ["Normal 100%", "Less 70%", "No Sugar"] as const;
 
@@ -830,104 +836,232 @@ export function AddItemsModal({
 }
 
 /* =========================================================
-   3. RECEIPT PREVIEW MODAL (Thermal 58mm Emulation + PDF)
+   3. RECEIPT PREVIEW MODAL (Thermal 58mm Emulation + Bluetooth + Save PDF)
    ========================================================= */
 interface ReceiptPreviewModalProps {
   order: OrderData | null;
   productLookup: Record<string, string>;
+  wifiSettings?: { wifi_ssid: string; wifi_password: string };
   isOpen: boolean;
   onClose: () => void;
-  onPrintTriggered: () => void;
+  onPrintTriggered: (message?: string) => void;
 }
 
 export function ReceiptPreviewModal({
   order,
   productLookup,
+  wifiSettings,
   isOpen,
   onClose,
   onPrintTriggered,
 }: ReceiptPreviewModalProps) {
+  const [isBtPrinting, setIsBtPrinting] = useState(false);
+  const [btError, setBtError] = useState<string | null>(null);
+  const [connectedPrinter, setConnectedPrinter] = useState<string | null>(() =>
+    getConnectedPrinterName()
+  );
+
   if (!isOpen || !order) return null;
 
-  const orderCode = formatOrderCode(order);
+  const orderCode = `#${formatOrderCode(order)}`.toUpperCase();
+  const customerName = (order.customer_name || "Guest").toUpperCase();
+  const cashierName = (order.cashier_name || "Cashier").toUpperCase();
+  const orderTypeDisplay =
+    order.order_type === "dine_in" ? "DINE-IN" : "TAKEAWAY";
+  const paymentMethodDisplay =
+    order.payment_status === "unpaid"
+      ? "OPEN BILL"
+      : (order.payment_method || "CASH").toUpperCase();
+  const amountPaid =
+    order.payment_status === "unpaid"
+      ? 0
+      : order.payment_breakdown && order.payment_breakdown.length > 0
+      ? order.total_amount + (order.change_given || 0)
+      : order.cash_amount_received || order.total_amount;
+  const wifiSsid = wifiSettings?.wifi_ssid || "Sukasan";
+  const wifiPassword = wifiSettings?.wifi_password || "Buttercloud";
 
-  const handleOpenPdfReceipt = () => {
+  const handleSavePdfReceipt = () => {
     window.open(`${API_BASE_URL}/receipts/${order.id}/pdf`, "_blank");
-    onPrintTriggered();
+    onPrintTriggered("Receipt PDF opened in new tab for saving!");
+  };
+
+  const handleBluetoothPrint = async (forcePairNew = false) => {
+    setBtError(null);
+    setIsBtPrinting(true);
+    try {
+      const printerName = await printReceiptViaBluetooth(
+        order,
+        productLookup,
+        forcePairNew,
+        { wifi_ssid: wifiSsid, wifi_password: wifiPassword }
+      );
+      setConnectedPrinter(printerName);
+      onPrintTriggered(`Printed receipt to ${printerName}!`);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Bluetooth printer connection cancelled or failed.";
+      setBtError(msg);
+    } finally {
+      setIsBtPrinting(false);
+    }
   };
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+      <div className="bg-white rounded-2xl max-w-sm w-full max-h-[92vh] overflow-y-auto p-5 shadow-2xl space-y-3">
         <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-          <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
-            Receipt Preview (58mm)
-          </h3>
+          <div>
+            <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider">
+              Receipt Preview (58mm)
+            </h3>
+            <p className="text-[11px] text-slate-500 flex items-center gap-1 mt-0.5">
+              <Bluetooth className="w-3 h-3 text-blue-600" />
+              {connectedPrinter ? (
+                <span className="text-emerald-700 font-semibold">
+                  Paired: {connectedPrinter}
+                </span>
+              ) : (
+                <span>Bluetooth connects on Print</span>
+              )}
+            </p>
+          </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => {
+              setBtError(null);
+              onClose();
+            }}
             className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Thermal Paper Receipt Card */}
-        <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 font-mono text-[11px] text-slate-800 space-y-2.5 shadow-inner">
+        {/* Thermal Paper Receipt Card (Compact, All Bold & Uppercase with Exceptions) */}
+        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 font-mono font-bold text-[10.5px] text-slate-900 space-y-1.5 leading-tight shadow-inner">
+          {/* Header */}
           <div className="text-center space-y-0.5">
-            <p className="font-bold text-sm">SUKASAN COFFEE</p>
-            <p className="text-[10px] text-slate-500">
-              Jl. Achmad Nadjamuddin No.20
+            <p className="font-bold text-xs tracking-wide uppercase">
+              SUKASAN COFFEE
             </p>
-            <p className="text-[10px] text-slate-500">WA: 0812-3456-7890</p>
+            <p className="text-[9.5px] font-bold text-slate-900">
+              Jl. Achmad Nadjamuddin No.21, Dulalowo Timur, Kota Tengah
+            </p>
           </div>
-          <div className="border-t border-dashed border-slate-300 pt-1 text-[10px] text-slate-500 flex justify-between">
-            <span>
-              {orderCode} &bull; {order.cashier_name || "Cashier"}
-            </span>
-            <span>{formatOrderTime(order.created_at)}</span>
+
+          <div className="border-t border-dashed border-slate-400" />
+
+          {/* Centered Date/Time */}
+          <p className="text-center text-[10px] font-bold text-slate-900 uppercase">
+            {formatOrderTime(order.created_at).toUpperCase()}
+          </p>
+
+          {/* 2x2 Metadata: ORDER / CASHIER / TYPE / NAME */}
+          <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-[10px] font-bold uppercase">
+            <div className="truncate">ORDER: {orderCode}</div>
+            <div className="text-right truncate">CASHIER: {cashierName}</div>
+            <div className="truncate">TYPE: {orderTypeDisplay}</div>
+            <div className="text-right truncate">NAME: {customerName}</div>
           </div>
-          <div className="border-t border-dashed border-slate-300 pt-1.5 space-y-1">
+
+          <div className="border-t border-dashed border-slate-400" />
+
+          {/* Items */}
+          <div className="space-y-0.5">
             {order.items.map((item, idx) => {
-              const name =
+              const name = (
                 item.product_name ||
                 productLookup[item.product_id] ||
-                `Item #${idx + 1}`;
+                `Item #${idx + 1}`
+              ).toUpperCase();
               return (
-                <div key={item.id || idx} className="flex justify-between">
-                  <span className="truncate pr-2">
-                    {item.quantity}x {name}
-                  </span>
-                  <span>{item.line_total.toLocaleString("id-ID")}</span>
+                <div key={item.id || idx} className="space-y-0.2">
+                  <div className="flex justify-between font-bold uppercase">
+                    <span className="truncate pr-2">
+                      {name}
+                      {item.quantity > 1 ? ` (X${item.quantity})` : ""}
+                    </span>
+                    <span>RP{item.line_total.toLocaleString("id-ID")}</span>
+                  </div>
+                  {item.item_notes && (
+                    <p className="text-[9.5px] font-bold text-slate-900 pl-2">
+                      NOTES: {item.item_notes}
+                    </p>
+                  )}
                 </div>
               );
             })}
           </div>
-          <div className="border-t border-dashed border-slate-300 pt-1.5 space-y-1 font-bold">
-            <div className="flex justify-between text-xs">
-              <span>TOTAL:</span>
-              <span>Rp {order.total_amount.toLocaleString("id-ID")}</span>
+
+          <div className="border-t-2 border-double border-slate-400" />
+
+          {/* Subtotal / Discount / Total */}
+          <div className="space-y-0.5 uppercase font-bold">
+            <div className="flex justify-between text-[10px]">
+              <span>SUBTOTAL:</span>
+              <span>RP{order.subtotal_amount.toLocaleString("id-ID")}</span>
             </div>
-            <div className="flex justify-between text-[10px] font-normal text-slate-500">
-              <span>STATUS:</span>
-              <span>
-                {order.payment_status === "paid"
-                  ? `LUNAS (${(order.payment_method || "PAID").toUpperCase()})`
-                  : "OPEN BILL (BELUM BAYAR)"}
-              </span>
+            {order.discount_amount > 0 && (
+              <div className="flex justify-between text-[10px]">
+                <span>DISCOUNT:</span>
+                <span>-RP{order.discount_amount.toLocaleString("id-ID")}</span>
+              </div>
+            )}
+            <div className="flex justify-between text-[11px] font-bold pt-0.5">
+              <span>TOTAL:</span>
+              <span>RP{order.total_amount.toLocaleString("id-ID")}</span>
             </div>
           </div>
-          <div className="border-t border-dashed border-slate-300 pt-2 text-center text-[10px] text-slate-500 space-y-1.5">
-            <div>
-              <p>Terima Kasih!</p>
-              <p>Nikmati Harimu bersama Sukasan</p>
+
+          <div className="border-t border-dashed border-slate-400" />
+
+          {/* Payment Details */}
+          <div className="space-y-0.5 text-[10px] font-bold uppercase">
+            <div className="flex justify-between">
+              <span>PAYMENT METHOD:</span>
+              <span>{paymentMethodDisplay}</span>
+            </div>
+            {order.payment_breakdown && order.payment_breakdown.length > 0 && (
+              <div className="pl-2 space-y-0.2 text-slate-900">
+                {order.payment_breakdown.map((part, i) => (
+                  <div
+                    key={`${part.payment_method}-${i}`}
+                    className="flex justify-between"
+                  >
+                    <span>&bull; {part.payment_method.toUpperCase()}</span>
+                    <span>RP{Number(part.amount || 0).toLocaleString("id-ID")}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="flex justify-between">
+              <span>AMOUNT PAID:</span>
+              <span>RP{amountPaid.toLocaleString("id-ID")}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>CHANGE:</span>
+              <span>RP{(order.change_given || 0).toLocaleString("id-ID")}</span>
+            </div>
+          </div>
+
+          <div className="border-t border-dashed border-slate-400" />
+
+          {/* Footer: WIFI + PASSWORD + THANK YOU FOR YOUR ORDER! + New Cat Coffee Logo */}
+          <div className="pt-0.5 text-center text-[10px] font-bold text-slate-900 space-y-0.5">
+            <div className="leading-tight">
+              <p>WIFI: {wifiSsid}</p>
+              <p>PASSWORD: {wifiPassword}</p>
+              <p className="uppercase pt-0.5">THANK YOU FOR YOUR ORDER!</p>
             </div>
             <div className="flex justify-center pt-1">
               <Image
-                src="/logo/sukasan_logo_bw.jpg"
-                alt="Sukasan B&W Receipt Logo"
+                src="/logo/sukasan_logo_bw.png"
+                alt="Sukasan Cat Coffee Logo"
                 width={80}
-                height={57}
+                height={66}
                 unoptimized
                 className="w-20 h-auto object-contain"
               />
@@ -935,20 +1069,36 @@ export function ReceiptPreviewModal({
           </div>
         </div>
 
-        <div className="flex gap-2">
+        {btError && (
+          <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-[11px] text-rose-700 space-y-1">
+            <p className="font-semibold">{btError}</p>
+            <button
+              type="button"
+              onClick={() => handleBluetoothPrint(true)}
+              className="text-[10px] font-bold underline text-rose-800 cursor-pointer"
+            >
+              Pair / Search Bluetooth Printer Again
+            </button>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
-            onClick={onClose}
-            className="flex-1 py-2 text-xs font-semibold text-slate-600 rounded-xl hover:bg-slate-100 cursor-pointer"
+            onClick={handleSavePdfReceipt}
+            className="py-2.5 px-3 bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+            title="Open / Save Receipt PDF in new tab"
           >
-            Close
+            <Download className="w-3.5 h-3.5 text-amber-700" /> Save Bill
           </button>
           <button
             type="button"
-            onClick={handleOpenPdfReceipt}
-            className="flex-1 py-2 bg-amber-700 hover:bg-amber-800 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+            disabled={isBtPrinting}
+            onClick={() => handleBluetoothPrint(false)}
+            className="py-2.5 px-3 bg-amber-700 hover:bg-amber-800 disabled:opacity-50 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <Printer className="w-3.5 h-3.5" /> Print Now
+            <Printer className="w-3.5 h-3.5" />
+            <span>{isBtPrinting ? "Connecting..." : "Print (BT)"}</span>
           </button>
         </div>
       </div>

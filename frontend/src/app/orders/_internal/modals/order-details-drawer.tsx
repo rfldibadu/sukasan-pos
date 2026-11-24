@@ -4,6 +4,7 @@ import { useState } from "react";
 import {
   CheckCircle,
   CreditCard,
+  Download,
   Plus,
   Printer,
   Trash2,
@@ -26,6 +27,7 @@ interface OrderDetailsDrawerProps {
   onOpenAddItems: () => void;
   onRemoveItem?: (itemId: string) => void;
   onOpenReceipt: () => void;
+  onSaveBill?: () => void;
   onOpenVoid: () => void;
 }
 
@@ -40,6 +42,7 @@ export function OrderDetailsDrawer({
   onOpenAddItems,
   onRemoveItem,
   onOpenReceipt,
+  onSaveBill,
   onOpenVoid,
 }: OrderDetailsDrawerProps) {
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
@@ -273,34 +276,38 @@ export function OrderDetailsDrawer({
               onClick={onCompletePaidOrder}
               className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shadow-sm cursor-pointer disabled:opacity-50"
             >
-              <CheckCircle className="w-4 h-4" /> Serahkan Pesanan (Mark
+              <CheckCircle className="w-4 h-4" /> Selesaikan Pesanan (Mark
               Completed)
             </button>
           )}
 
-          {/* Secondary Actions */}
-          <div
-            className={`grid ${
-              !isVoided && isQueued ? "grid-cols-2" : "grid-cols-1"
-            } gap-2`}
-          >
+          {/* Secondary Actions: Print Bill (Bluetooth), Save Bill (PDF), and Void */}
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={onOpenReceipt}
-              className="py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className="py-2.5 px-3 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               <Printer className="w-4 h-4" /> Print Bill / Receipt
             </button>
-            {!isVoided && isQueued && (
-              <button
-                type="button"
-                onClick={onOpenVoid}
-                className="py-2.5 px-4 bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <XCircle className="w-4 h-4" /> Void Order
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={onSaveBill}
+              className="py-2.5 px-3 bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              title="Open / Save Receipt PDF in new tab"
+            >
+              <Download className="w-4 h-4 text-amber-700" /> Save Bill
+            </button>
           </div>
+          {!isVoided && isQueued && (
+            <button
+              type="button"
+              onClick={onOpenVoid}
+              className="w-full py-2.5 px-4 bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <XCircle className="w-4 h-4" /> Void Order
+            </button>
+          )}
         </div>
       </div>
     </div>
