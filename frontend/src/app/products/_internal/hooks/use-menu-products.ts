@@ -4,6 +4,31 @@ import { useMemo, useState } from "react";
 import type { AxiosResponse } from "axios";
 import { axiosHttpPrivate, useSWRPrivateRequest } from "@/main/lib/axios";
 
+export type IngredientOrderTypeFilter = "all" | "dine_in" | "takeaway";
+
+export interface ProductIngredientItem {
+  id: string;
+  raw_stock_id: string;
+  raw_stock_name?: string | null;
+  raw_stock_unit?: string | null;
+  quantity_used: number;
+  order_type_filter: IngredientOrderTypeFilter;
+}
+
+export interface ProductIngredientPayload {
+  raw_stock_id: string;
+  quantity_used: number;
+  order_type_filter: IngredientOrderTypeFilter;
+}
+
+export interface RawStockLookupItem {
+  id: string;
+  name: string;
+  unit: string;
+  current_quantity: number;
+  is_active?: boolean;
+}
+
 export interface VendorItem {
   id: string;
   name: string;
@@ -22,6 +47,7 @@ export interface MenuProductItem {
   vendor_id?: string | null;
   is_active: boolean;
   vendor?: VendorItem | null;
+  ingredients?: ProductIngredientItem[];
 }
 
 export interface ProductCreatePayload {
@@ -32,6 +58,7 @@ export interface ProductCreatePayload {
   stock_quantity?: number | null;
   consignment_fee?: number | null;
   vendor_id?: string | null;
+  ingredients?: ProductIngredientPayload[];
 }
 
 export interface ProductUpdatePayload {
@@ -43,6 +70,7 @@ export interface ProductUpdatePayload {
   consignment_fee?: number | null;
   vendor_id?: string | null;
   is_active?: boolean;
+  ingredients?: ProductIngredientPayload[];
 }
 
 function extractArray<T>(data: unknown): T[] {
@@ -95,6 +123,17 @@ export function useMenuProducts() {
       }
     );
 
+  const { data: rawStocksRes } = useSWRPrivateRequest<unknown>(
+    {
+      url: "/stocks/raw",
+      method: "GET",
+    },
+    {
+      dedupingInterval: 120_000,
+      revalidateOnFocus: false,
+    }
+  );
+
   const products = useMemo(
     () => extractArray<MenuProductItem>(productsRes),
     [productsRes]
@@ -103,6 +142,11 @@ export function useMenuProducts() {
   const vendors = useMemo(
     () => extractArray<VendorItem>(vendorsRes),
     [vendorsRes]
+  );
+
+  const rawStocks = useMemo(
+    () => extractArray<RawStockLookupItem>(rawStocksRes),
+    [rawStocksRes]
   );
 
   const createProduct = async (payload: ProductCreatePayload) => {
@@ -177,6 +221,7 @@ export function useMenuProducts() {
   return {
     products,
     vendors,
+    rawStocks,
     isLoading,
     isMutating,
     error,

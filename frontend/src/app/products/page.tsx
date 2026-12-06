@@ -33,6 +33,7 @@ export default function MenuProductsPage() {
   const {
     products,
     vendors,
+    rawStocks,
     isLoading,
     isMutating,
     createProduct,
@@ -424,6 +425,20 @@ export default function MenuProductsPage() {
                         {product.consignment_fee.toLocaleString("id-ID")}
                       </span>
                     )}
+                    {product.ingredients && product.ingredients.length > 0 && (
+                      <span
+                        title={product.ingredients
+                          .map(
+                            (i) =>
+                              `${i.raw_stock_name || "Stock"}: ${i.quantity_used} ${i.raw_stock_unit || ""} (${i.order_type_filter})`
+                          )
+                          .join(", ")}
+                        className="mt-1 inline-flex items-center px-1.5 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-200 text-[9.5px] font-semibold"
+                      >
+                        {product.ingredients.length} Raw Stock
+                        {product.ingredients.length > 1 ? "s" : ""} linked
+                      </span>
+                    )}
                   </div>
 
                   <div className="text-right">
@@ -500,6 +515,7 @@ export default function MenuProductsPage() {
         isOpen={isProductModalOpen}
         editingProduct={editingProduct}
         vendors={vendors}
+        rawStocks={rawStocks}
         isMutating={isMutating}
         onClose={() => {
           setIsProductModalOpen(false);

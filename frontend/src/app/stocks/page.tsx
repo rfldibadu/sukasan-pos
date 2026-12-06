@@ -464,6 +464,7 @@ export default function StocksPage() {
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredRawStocks.map((stock) => {
+                const isZero = stock.is_active && stock.current_quantity <= 0;
                 const isLow =
                   stock.is_active &&
                   stock.current_quantity <= stock.low_stock_threshold;
@@ -474,7 +475,7 @@ export default function StocksPage() {
                     className={`bg-white rounded-2xl p-4 shadow-2xs transition-all space-y-3 ${
                       !stock.is_active
                         ? "border border-slate-200 opacity-70 hover:opacity-100"
-                        : isLow
+                        : isZero || isLow
                         ? "border-2 border-rose-200"
                         : "border border-slate-200"
                     }`}
@@ -501,6 +502,8 @@ export default function StocksPage() {
                           className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
                             !stock.is_active
                               ? "bg-slate-100 text-slate-500 border-slate-200"
+                              : isZero
+                              ? "bg-rose-100 text-rose-800 border-rose-300 font-bold"
                               : isLow
                               ? "bg-rose-50 text-rose-700 border-rose-200 font-bold"
                               : "bg-emerald-50 text-emerald-700 border-emerald-200"
@@ -508,6 +511,8 @@ export default function StocksPage() {
                         >
                           {!stock.is_active
                             ? "Inactive"
+                            : isZero
+                            ? "Needs Opname"
                             : isLow
                             ? "Low Stock"
                             : "In Stock"}
@@ -536,7 +541,7 @@ export default function StocksPage() {
                         </span>
                         <p
                           className={`text-sm font-bold font-mono ${
-                            isLow ? "text-rose-600" : "text-slate-900"
+                            isZero || isLow ? "text-rose-600" : "text-slate-900"
                           }`}
                         >
                           {stock.current_quantity}{" "}
@@ -560,7 +565,11 @@ export default function StocksPage() {
                         <button
                           type="button"
                           onClick={() => setAdjustingStock(stock)}
-                          className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[11px] cursor-pointer"
+                          className={`px-2.5 py-1.5 rounded-lg font-semibold text-[11px] cursor-pointer ${
+                            isZero
+                              ? "bg-rose-600 hover:bg-rose-700 text-white"
+                              : "bg-slate-100 hover:bg-slate-200 text-slate-700"
+                          }`}
                         >
                           Opname / Adjust
                         </button>

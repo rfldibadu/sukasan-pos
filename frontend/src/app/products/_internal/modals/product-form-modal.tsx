@@ -1,18 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Check,
   Handshake,
+  Layers,
   Plus,
   PlusCircle,
   Store,
+  Trash2,
   X,
 } from "lucide-react";
+import { SearchableSelect } from "@/main/components/ui/searchable-select";
 import {
+  IngredientOrderTypeFilter,
   MenuProductItem,
   ProductCreatePayload,
   ProductUpdatePayload,
+  RawStockLookupItem,
   VendorItem,
 } from "../hooks/use-menu-products";
 
@@ -20,6 +25,7 @@ interface ProductFormModalProps {
   isOpen: boolean;
   editingProduct: MenuProductItem | null;
   vendors: VendorItem[];
+  rawStocks: RawStockLookupItem[];
   isMutating: boolean;
   onClose: () => void;
   onSaveProduct: (
@@ -57,6 +63,7 @@ export function ProductFormModal(props: ProductFormModalProps) {
 function ProductFormDialog({
   editingProduct,
   vendors,
+  rawStocks,
   isMutating,
   onClose,
   onSaveProduct,
@@ -90,6 +97,52 @@ function ProductFormDialog({
   const [showNewVendorForm, setShowNewVendorForm] = useState(false);
   const [newVendorName, setNewVendorName] = useState("");
   const [newVendorContact, setNewVendorContact] = useState("");
+
+  // Optional Menu-to-Raw-Stock recipe deduction rows
+  const [ingredientRows, setIngredientRows] = useState<
+    Array<{
+      key: string;
+      raw_stock_id: string;
+      quantity_used: string;
+      order_type_filter: IngredientOrderTypeFilter;
+    }>
+  >(() =>
+    (editingProduct?.ingredients || []).map((ing, idx) => ({
+      key: `${ing.id}-${idx}`,
+      raw_stock_id: ing.raw_stock_id,
+      quantity_used: String(ing.quantity_used),
+      order_type_filter: ing.order_type_filter || "all",
+    }))
+  );
+
+  const activeRawStocks = useMemo(
+    () => rawStocks.filter((s) => s.is_active !== false),
+    [rawStocks]
+  );
+
+  const rawStockOptions = useMemo(
+    () =>
+      activeRawStocks.map((s) => ({
+        value: s.id,
+        label: s.name,
+        sublabel: `${s.current_quantity} ${s.unit}`,
+        badge: s.unit.toUpperCase(),
+      })),
+    [activeRawStocks]
+  );
+
+  const handleAddIngredientRow = () => {
+    const defaultStockId = activeRawStocks[0]?.id || "";
+    setIngredientRows((prev) => [
+      ...prev,
+      {
+        key: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        raw_stock_id: defaultStockId,
+        quantity_used: "1",
+        order_type_filter: "all",
+      },
+    ]);
+  };
 
   const handleSaveNewVendor = async () => {
     if (!newVendorName.trim()) return;
@@ -137,6 +190,14 @@ function ProductFormDialog({
         ? Math.max(0, parseFloat(consignmentFee) || 0)
         : null;
 
+    const validIngredients = ingredientRows
+      .map((row) => ({
+        raw_stock_id: row.raw_stock_id,
+        quantity_used: parseFloat(row.quantity_used) || 0,
+        order_type_filter: row.order_type_filter,
+      }))
+      .filter((row) => row.raw_stock_id && row.quantity_used > 0);
+
     await onSaveProduct(
       {
         name: name.trim(),
@@ -147,6 +208,7 @@ function ProductFormDialog({
         consignment_fee: parsedFee,
         vendor_id:
           source === "consignment" ? vendorId || vendors[0]?.id || null : null,
+        ingredients: validIngredients,
       },
       editingProduct?.id
     );
@@ -366,6 +428,130 @@ function ProductFormDialog({
               )}
             </div>
           )}
+
+          {/* Optional Menu-to-Raw-Stock Auto-Deduction Links */}
+          <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="font-semibold text-slate-800 text-[11px] flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-amber-700" />
+                  <span>Linked Raw Stocks / Recipe (Optional)</span>
+                </p>
+                <p className="text-[10px] text-slate-500">
+                  Auto-deducts from Raw Stock when sold. Leave empty if not tracked.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={activeRawStocks.length === 0}
+                onClick={handleAddIngredientRow}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-40 text-white text-[10px] font-semibold cursor-pointer shrink-0"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add Raw Stock</span>
+              </button>
+            </div>
+
+            {ingredientRows.length > 0 && (
+              <div className="space-y-2">
+                {ingredientRows.map((row) => {
+                  const matchedStock = activeRawStocks.find(
+                    (s) => s.id === row.raw_stock_id
+                  );
+                  return (
+                    <div
+                      key={row.key}
+                      className="bg-white border border-slate-200 rounded-xl p-2 space-y-2"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <div className="flex-1 min-w-0">
+                          <SearchableSelect
+                            options={rawStockOptions}
+                            value={row.raw_stock_id}
+                            onChange={(val) =>
+                              setIngredientRows((prev) =>
+                                prev.map((r) =>
+                                  r.key === row.key
+                                    ? { ...r, raw_stock_id: val }
+                                    : r
+                                )
+                              )
+                            }
+                            placeholder="Select raw stock..."
+                            searchPlaceholder="Search milk, beans, syrup, bottle..."
+                            buttonClassName="py-1.5 px-2.5 rounded-lg bg-slate-50 text-[11px]"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setIngredientRows((prev) =>
+                              prev.filter((r) => r.key !== row.key)
+                            )
+                          }
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0"
+                          title="Remove raw stock link"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[10px] text-slate-500 font-medium block">
+                            Qty Used {matchedStock ? `(${matchedStock.unit})` : ""}
+                          </label>
+                          <input
+                            type="number"
+                            step="any"
+                            min="0.01"
+                            value={row.quantity_used}
+                            onChange={(e) =>
+                              setIngredientRows((prev) =>
+                                prev.map((r) =>
+                                  r.key === row.key
+                                    ? { ...r, quantity_used: e.target.value }
+                                    : r
+                                )
+                              )
+                            }
+                            placeholder="e.g. 150 or 16.5"
+                            className="w-full mt-0.5 px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg font-mono text-[11px] text-slate-900"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] text-slate-500 font-medium block">
+                            Applies To
+                          </label>
+                          <select
+                            value={row.order_type_filter}
+                            onChange={(e) =>
+                              setIngredientRows((prev) =>
+                                prev.map((r) =>
+                                  r.key === row.key
+                                    ? {
+                                        ...r,
+                                        order_type_filter:
+                                          e.target.value as IngredientOrderTypeFilter,
+                                      }
+                                    : r
+                                )
+                              )
+                            }
+                            className="w-full mt-0.5 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-900"
+                          >
+                            <option value="all">All Orders</option>
+                            <option value="takeaway">Takeaway Only</option>
+                            <option value="dine_in">Dine-In Only</option>
+                          </select>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">

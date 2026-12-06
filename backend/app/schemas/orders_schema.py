@@ -37,6 +37,9 @@ class OrderVoidIn(BaseModel):
 class OrderAddItemsIn(BaseModel):
     items: List[OrderItemIn]
 
+class OrderItemQuantityUpdateIn(BaseModel):
+    quantity: int = Field(..., ge=1)
+
 class OrderItemRead(BaseModel):
     id: uuid.UUID
     product_id: uuid.UUID

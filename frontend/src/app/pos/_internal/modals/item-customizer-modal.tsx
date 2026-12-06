@@ -9,8 +9,6 @@ interface ItemCustomizerModalProps {
   onAddToCart: (notes: string, selectedAddOns?: POSProduct[]) => void;
 }
 
-const SUGAR_OPTIONS = ["Normal 100%", "Less 70%", "No Sugar"] as const;
-
 export function ItemCustomizerModal({
   product,
   onClose,
@@ -21,9 +19,6 @@ export function ItemCustomizerModal({
     product.category.toUpperCase().includes("SNACK") ||
     product.category.toUpperCase().includes("FOOD");
 
-  const [selectedSugar, setSelectedSugar] = useState<string>(
-    isConsignmentOrFood ? "" : "Less 70%"
-  );
   const [notes, setNotes] = useState("");
   const [selectedAddOnIds, setSelectedAddOnIds] = useState<string[]>([]);
   const { addOns, isLoading: loadingAddOns } = useGetAddOns();
@@ -44,12 +39,11 @@ export function ItemCustomizerModal({
 
   const handleConfirm = () => {
     const parts: string[] = [];
-    if (selectedSugar) parts.push(selectedSugar);
     if (selectedAddOns.length > 0) {
       parts.push(...selectedAddOns.map((a) => `+${a.name}`));
     }
     if (notes.trim()) {
-      parts.push(`(${notes.trim()})`);
+      parts.push(notes.trim());
     }
 
     onAddToCart(parts.join(", "), selectedAddOns);
@@ -76,34 +70,6 @@ export function ItemCustomizerModal({
         </div>
 
         <div className="space-y-3 text-xs">
-          {/* Sugar Level */}
-          {!isConsignmentOrFood && (
-            <div>
-              <label className="font-semibold text-slate-700">Sugar Level</label>
-              <div className="grid grid-cols-3 gap-2 mt-1">
-                {SUGAR_OPTIONS.map((level) => {
-                  const active = selectedSugar === level;
-                  return (
-                    <button
-                      key={level}
-                      type="button"
-                      onClick={() =>
-                        setSelectedSugar(active ? "" : level)
-                      }
-                      className={`py-2 rounded-xl border transition-all cursor-pointer ${
-                        active
-                          ? "bg-amber-100 border-amber-600 text-amber-800 font-semibold"
-                          : "border-slate-200 text-slate-600 font-medium hover:bg-slate-50"
-                      }`}
-                    >
-                      {level}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
           {/* Add-ons */}
           {!isConsignmentOrFood && (
             <div>

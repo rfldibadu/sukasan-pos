@@ -15,6 +15,7 @@ import {
   formatOrderCode,
   OrderData,
 } from "../hooks/use-orders";
+import { QuantityStepper } from "@/main/components/ui/quantity-stepper";
 
 interface OrderDetailsDrawerProps {
   order: OrderData | null;
@@ -25,6 +26,7 @@ interface OrderDetailsDrawerProps {
   onOpenSettle: () => void;
   onCompletePaidOrder: () => void;
   onOpenAddItems: () => void;
+  onUpdateItemQuantity?: (itemId: string, nextQuantity: number) => void;
   onRemoveItem?: (itemId: string) => void;
   onOpenReceipt: () => void;
   onSaveBill?: () => void;
@@ -40,6 +42,7 @@ export function OrderDetailsDrawer({
   onOpenSettle,
   onCompletePaidOrder,
   onOpenAddItems,
+  onUpdateItemQuantity,
   onRemoveItem,
   onOpenReceipt,
   onSaveBill,
@@ -147,6 +150,18 @@ export function OrderDetailsDrawer({
                       <p className="text-[11px] text-amber-800">
                         &bull; {item.item_notes}
                       </p>
+                    )}
+                    {isQueued && isUnpaid && onUpdateItemQuantity && (
+                      <div className="mt-1.5">
+                        <QuantityStepper
+                          value={item.quantity}
+                          min={1}
+                          disabled={isMutating}
+                          onChange={(nextQty) =>
+                            onUpdateItemQuantity(item.id, nextQty)
+                          }
+                        />
+                      </div>
                     )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">

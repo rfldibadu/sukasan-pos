@@ -1,7 +1,7 @@
 import uuid
 from fastapi import HTTPException
 from app.db.database import SessionLocal
-from app.models.products import Product, Vendor
+from app.models.products import Product, ProductIngredient, Vendor
 from app.schemas.products_schema import ProductIn, ProductUpdate, ProductRead, VendorIn, VendorResponse
 
 # --- Vendor Services ---
@@ -34,6 +34,19 @@ def create_product(product_data: ProductIn) -> ProductRead:
             vendor_id=product_data.vendor_id
         )
         session.add(db_product)
+        session.flush()
+
+        if product_data.ingredients:
+            for ing in product_data.ingredients:
+                session.add(
+                    ProductIngredient(
+                        product_id=db_product.id,
+                        raw_stock_id=ing.raw_stock_id,
+                        quantity_used=ing.quantity_used,
+                        order_type_filter=ing.order_type_filter,
+                    )
+                )
+
         session.commit()
         session.refresh(db_product)
         return ProductRead.model_validate(db_product)
@@ -53,12 +66,26 @@ def update_product(product_id: uuid.UUID, payload: ProductUpdate, is_manager: bo
             raise HTTPException(status_code=404, detail="Product not found")
 
         update_data = payload.model_dump(exclude_unset=True)
+        ingredients_payload = update_data.pop("ingredients", None) if is_manager else None
         if not is_manager:
             allowed = {"stock_quantity", "is_active"}
             update_data = {k: v for k, v in update_data.items() if k in allowed}
 
         for key, value in update_data.items():
             setattr(product, key, value)
+
+        if is_manager and ingredients_payload is not None and payload.ingredients is not None:
+            product.ingredients.clear()
+            session.flush()
+            for ing in payload.ingredients:
+                product.ingredients.append(
+                    ProductIngredient(
+                        product_id=product.id,
+                        raw_stock_id=ing.raw_stock_id,
+                        quantity_used=ing.quantity_used,
+                        order_type_filter=ing.order_type_filter,
+                    )
+                )
 
         session.commit()
         session.refresh(product)

@@ -256,6 +256,25 @@ export function useOrders(params: UseOrdersParams = {}) {
     }
   };
 
+  // Update quantity of an item in an unpaid open bill (PATCH /orders/{id}/items/{item_id})
+  const updateOrderItemQuantity = async (
+    orderId: string,
+    itemId: string,
+    quantity: number
+  ) => {
+    setIsMutating(true);
+    try {
+      const res = await axiosHttpPrivate.patch<OrderData>(
+        `/orders/${orderId}/items/${itemId}`,
+        { quantity }
+      );
+      await mutate();
+      return res.data;
+    } finally {
+      setIsMutating(false);
+    }
+  };
+
   // Remove an item from an unpaid open bill (DELETE /orders/{id}/items/{item_id})
   const removeItemFromOrder = async (orderId: string, itemId: string) => {
     setIsMutating(true);
@@ -310,6 +329,7 @@ export function useOrders(params: UseOrdersParams = {}) {
     settleOrder,
     completeOrder,
     addItemsToOrder,
+    updateOrderItemQuantity,
     removeItemFromOrder,
     voidOrder,
   };

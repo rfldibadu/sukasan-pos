@@ -62,11 +62,49 @@ def run_startup_schema_migrations():
         "INSERT INTO app_settings (key, value) VALUES ('void_pin', '0852') ON CONFLICT (key) DO NOTHING",
         "INSERT INTO app_settings (key, value) VALUES ('wifi_ssid', 'Sukasan') ON CONFLICT (key) DO NOTHING",
         "INSERT INTO app_settings (key, value) VALUES ('wifi_password', 'Buttercloud') ON CONFLICT (key) DO NOTHING",
+        # Menu-to-RawStock recipe/ingredient deduction links
+        """
+        CREATE TABLE IF NOT EXISTS product_ingredients (
+            id UUID PRIMARY KEY,
+            product_id UUID NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+            raw_stock_id UUID NOT NULL REFERENCES raw_stocks(id) ON DELETE CASCADE,
+            quantity_used DOUBLE PRECISION NOT NULL,
+            order_type_filter VARCHAR NOT NULL DEFAULT 'all'
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS ix_product_ingredients_product_id ON product_ingredients (product_id)",
+        "CREATE INDEX IF NOT EXISTS ix_product_ingredients_raw_stock_id ON product_ingredients (raw_stock_id)",
     ]
     try:
         with engine.begin() as conn:
             for stmt in statements:
                 conn.execute(text(stmt))
+
+            # Idempotently seed Boneva Air Mineral -> Boneva air minearal 600ml (1 pcs, all orders)
+            boneva_prod = conn.execute(
+                text("SELECT id FROM products WHERE LOWER(name) = 'boneva air mineral' LIMIT 1")
+            ).first()
+            boneva_stock = conn.execute(
+                text("SELECT id FROM raw_stocks WHERE LOWER(name) LIKE '%boneva%' LIMIT 1")
+            ).first()
+            if boneva_prod and boneva_stock:
+                existing_link = conn.execute(
+                    text(
+                        "SELECT id FROM product_ingredients "
+                        "WHERE product_id = :pid AND raw_stock_id = :sid LIMIT 1"
+                    ),
+                    {"pid": boneva_prod[0], "sid": boneva_stock[0]},
+                ).first()
+                if not existing_link:
+                    import uuid as _uuid
+
+                    conn.execute(
+                        text(
+                            "INSERT INTO product_ingredients (id, product_id, raw_stock_id, quantity_used, order_type_filter) "
+                            "VALUES (:id, :pid, :sid, 1.0, 'all')"
+                        ),
+                        {"id": _uuid.uuid4(), "pid": boneva_prod[0], "sid": boneva_stock[0]},
+                    )
     except Exception as e:
         print(f"[Startup Migration Notice] {e}")
 

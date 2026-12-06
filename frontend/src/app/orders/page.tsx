@@ -56,6 +56,7 @@ export default function OrdersPage() {
     settleOrder,
     completeOrder,
     addItemsToOrder,
+    updateOrderItemQuantity,
     removeItemFromOrder,
     voidOrder,
   } = useOrders({
@@ -240,6 +241,25 @@ export default function OrdersPage() {
       showNotice("Item added to Open Bill!", "success");
     } catch {
       showNotice("Failed to add item. Check stock availability.", "error");
+    }
+  };
+
+  const handleUpdateOpenBillItemQty = async (
+    itemId: string,
+    nextQuantity: number
+  ) => {
+    if (!activeOrder) return;
+    try {
+      await updateOrderItemQuantity(activeOrder.id, itemId, nextQuantity);
+      refreshProducts();
+      showNotice("Open Bill item quantity updated!", "info");
+    } catch (err: unknown) {
+      const detail =
+        err && typeof err === "object" && "response" in err
+          ? (err as { response?: { data?: { detail?: string } } }).response?.data
+              ?.detail
+          : null;
+      showNotice(detail || "Failed to update item quantity.", "error");
     }
   };
 
@@ -660,6 +680,7 @@ export default function OrdersPage() {
         onOpenSettle={() => setIsSettleOpen(true)}
         onCompletePaidOrder={handleCompletePaidOrder}
         onOpenAddItems={() => setIsAddItemsOpen(true)}
+        onUpdateItemQuantity={handleUpdateOpenBillItemQty}
         onRemoveItem={handleRemoveOpenBillItem}
         onOpenReceipt={() => setIsReceiptOpen(true)}
         onSaveBill={() => {

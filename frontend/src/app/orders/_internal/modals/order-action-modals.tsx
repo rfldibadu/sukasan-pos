@@ -29,8 +29,6 @@ import {
   printReceiptViaBluetooth,
 } from "@/main/utils/bluetooth-printer";
 
-const SUGAR_OPTIONS = ["Normal 100%", "Less 70%", "No Sugar"] as const;
-
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "/api/backend";
 
 /* =========================================================
@@ -595,7 +593,6 @@ export function AddItemsModal({
   const { addOns, isLoading: loadingAddOns } = useGetAddOns();
   const [selectedProdId, setSelectedProdId] = useState<string>("");
   const [quantity, setQuantity] = useState<number>(1);
-  const [selectedSugar, setSelectedSugar] = useState<string>("Less 70%");
   const [selectedAddOnIds, setSelectedAddOnIds] = useState<string[]>([]);
   const [notes, setNotes] = useState<string>("");
 
@@ -650,14 +647,11 @@ export function AddItemsModal({
 
   const handleConfirm = () => {
     const parts: string[] = [];
-    if (!isConsignmentFoodOrAddon && selectedSugar) {
-      parts.push(selectedSugar);
-    }
     if (activeAddOns.length > 0) {
       parts.push(...activeAddOns.map((a) => `+${a.name}`));
     }
     if (notes.trim()) {
-      parts.push(`(${notes.trim()})`);
+      parts.push(notes.trim());
     }
 
     const finalNotes = parts.join(", ");
@@ -667,7 +661,6 @@ export function AddItemsModal({
     setNotes("");
     setQuantity(1);
     setSelectedAddOnIds([]);
-    setSelectedSugar("Less 70%");
   };
 
   return (
@@ -723,34 +716,6 @@ export function AddItemsModal({
               className="w-full mt-1 px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-mono text-slate-900 focus:bg-white focus:outline-none focus:border-amber-600"
             />
           </div>
-
-          {/* Sugar Level (for drinks) */}
-          {!isConsignmentFoodOrAddon && (
-            <div>
-              <label className="font-semibold text-slate-700">
-                Sugar Level
-              </label>
-              <div className="grid grid-cols-3 gap-2 mt-1">
-                {SUGAR_OPTIONS.map((level) => {
-                  const active = selectedSugar === level;
-                  return (
-                    <button
-                      key={level}
-                      type="button"
-                      onClick={() => setSelectedSugar(active ? "" : level)}
-                      className={`py-2 rounded-xl border transition-all cursor-pointer ${
-                        active
-                          ? "bg-amber-100 border-amber-600 text-amber-800 font-semibold"
-                          : "border-slate-200 text-slate-600 font-medium hover:bg-slate-50"
-                      }`}
-                    >
-                      {level}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
 
           {/* Add-ons (for drinks) */}
           {!isConsignmentFoodOrAddon && (

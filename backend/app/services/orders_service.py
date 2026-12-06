@@ -8,9 +8,10 @@ from sqlalchemy.orm import joinedload
 
 from app.core.timezone import get_wita_day_bounds, now_wita, to_wita, today_wita
 from app.db.database import SessionLocal
-from app.models.orders import Order, OrderItem, OrderStatus, PaymentMethod, PaymentStatus
-from app.models.products import Product, ItemType
+from app.models.orders import Order, OrderItem, OrderStatus, OrderType, PaymentMethod, PaymentStatus
+from app.models.products import Product, ProductIngredient, ItemType
 from app.models.settings import AppSetting
+from app.models.stocks import RawStock
 from app.models.users import User
 from app.services.push_service import notify_admins_new_order
 from app.schemas.orders_schema import (
@@ -22,6 +23,57 @@ from app.schemas.orders_schema import (
     OrderCounts,
     PaginatedOrdersResponse,
 )
+
+
+def _apply_raw_stock_delta(
+    session,
+    product_id: uuid.UUID,
+    addon_ids: list | None,
+    qty_delta: int,
+    order_type: OrderType,
+) -> None:
+    """
+    Deducts (qty_delta > 0) or restores (qty_delta < 0) linked RawStock quantities
+    for a product and its add-ons. Respects order_type_filter ('all' | 'dine_in' | 'takeaway')
+    and clamps deductions at 0.0 so sales are never blocked (flagged for opname instead).
+    """
+    if qty_delta == 0:
+        return
+
+    product_ids: list[uuid.UUID] = [product_id]
+    for raw_addon in addon_ids or []:
+        try:
+            product_ids.append(
+                raw_addon if isinstance(raw_addon, uuid.UUID) else uuid.UUID(str(raw_addon))
+            )
+        except (ValueError, TypeError):
+            continue
+
+    order_type_val = (
+        order_type.value if hasattr(order_type, "value") else str(order_type or "dine_in")
+    )
+
+    ingredients = (
+        session.query(ProductIngredient)
+        .filter(ProductIngredient.product_id.in_(product_ids))
+        .all()
+    )
+    if not ingredients:
+        return
+
+    for ing in ingredients:
+        if ing.order_type_filter != "all" and ing.order_type_filter != order_type_val:
+            continue
+        raw_stock = session.query(RawStock).filter(RawStock.id == ing.raw_stock_id).first()
+        if not raw_stock:
+            continue
+
+        amount = float(ing.quantity_used) * abs(qty_delta)
+        current = float(raw_stock.current_quantity or 0.0)
+        if qty_delta > 0:
+            raw_stock.current_quantity = max(0.0, round(current - amount, 4))
+        else:
+            raw_stock.current_quantity = round(current + amount, 4)
 
 def process_checkout(order_data: OrderCreateIn, current_user: User) -> OrderRead:
     with SessionLocal() as session:
@@ -78,6 +130,15 @@ def process_checkout(order_data: OrderCreateIn, current_user: User) -> OrderRead
                         detail=f"Insufficient stock for '{product.name}'. Remaining: {current_stock}"
                     )
                 product.stock_quantity = current_stock - item.quantity
+
+            # 5b. Auto-deduct linked RawStock ingredients (clamped at 0, respects order type)
+            _apply_raw_stock_delta(
+                session,
+                product.id,
+                item.addon_ids,
+                item.quantity,
+                order_data.order_type,
+            )
 
             # 6. Build OrderItem entity
             str_addon_ids = [str(a) for a in (item.addon_ids or [])]
@@ -340,6 +401,15 @@ def add_items_to_order(order_id: uuid.UUID, items_data: OrderAddItemsIn) -> Orde
                     )
                 product.stock_quantity = current_stock - item.quantity
 
+            # Auto-deduct linked RawStock ingredients
+            _apply_raw_stock_delta(
+                session,
+                product.id,
+                item.addon_ids,
+                item.quantity,
+                order.order_type,
+            )
+
             str_addon_ids = [str(a) for a in (item.addon_ids or [])]
             db_order_item = OrderItem(
                 order_id=order.id,
@@ -394,6 +464,15 @@ def remove_item_from_order(order_id: uuid.UUID, item_id: uuid.UUID) -> OrderRead
         if product and product.stock_quantity is not None:
             product.stock_quantity += target_item.quantity
 
+        # Restore linked RawStock ingredients
+        _apply_raw_stock_delta(
+            session,
+            target_item.product_id,
+            target_item.addon_ids,
+            -target_item.quantity,
+            order.order_type,
+        )
+
         # Recalculate order totals
         order.subtotal_amount = max(0.0, order.subtotal_amount - target_item.line_total)
         order.total_amount = max(0.0, order.subtotal_amount - order.discount_amount)
@@ -402,6 +481,76 @@ def remove_item_from_order(order_id: uuid.UUID, item_id: uuid.UUID) -> OrderRead
         )
 
         session.delete(target_item)
+        session.commit()
+        session.refresh(order)
+        return OrderRead.model_validate(order)
+
+
+def update_order_item_quantity(
+    order_id: uuid.UUID, item_id: uuid.UUID, new_quantity: int
+) -> OrderRead:
+    """Updates an item's quantity in an active unpaid Open Bill and syncs product & raw stocks."""
+    with SessionLocal() as session:
+        order = session.query(Order).options(
+            joinedload(Order.items)
+        ).filter(Order.id == order_id).first()
+
+        if not order:
+            raise HTTPException(status_code=404, detail="Order not found")
+
+        if order.status != OrderStatus.QUEUED or order.payment_status != PaymentStatus.UNPAID:
+            raise HTTPException(
+                status_code=400,
+                detail="Can only edit item quantities on an active unpaid Open Bill",
+            )
+
+        target_item = next((i for i in order.items if i.id == item_id), None)
+        if not target_item:
+            raise HTTPException(status_code=404, detail="Order item not found")
+
+        if new_quantity < 1:
+            raise HTTPException(status_code=400, detail="Quantity must be at least 1")
+
+        delta = new_quantity - target_item.quantity
+        if delta == 0:
+            return OrderRead.model_validate(order)
+
+        product = session.query(Product).filter(Product.id == target_item.product_id).first()
+        if product and (product.item_type == ItemType.CONSIGNMENT or product.stock_quantity is not None):
+            current_stock = product.stock_quantity or 0
+            if delta > 0 and current_stock < delta:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Insufficient stock for '{product.name}'. Remaining: {current_stock}",
+                )
+            product.stock_quantity = max(0, current_stock - delta)
+
+        _apply_raw_stock_delta(
+            session,
+            target_item.product_id,
+            target_item.addon_ids,
+            delta,
+            order.order_type,
+        )
+
+        single_unit_price = float(target_item.unit_price) + float(target_item.addons_price)
+        old_line_total = float(target_item.line_total)
+        old_cafe_rev = float(target_item.calculated_cafe_revenue)
+        new_line_total = single_unit_price * new_quantity
+
+        if product and product.item_type == ItemType.CONSIGNMENT:
+            new_cafe_rev = float(product.consignment_fee or 0.0) * new_quantity
+        else:
+            new_cafe_rev = new_line_total
+
+        target_item.quantity = new_quantity
+        target_item.line_total = new_line_total
+        target_item.calculated_cafe_revenue = new_cafe_rev
+
+        order.subtotal_amount = max(0.0, float(order.subtotal_amount) - old_line_total + new_line_total)
+        order.total_amount = max(0.0, float(order.subtotal_amount) - float(order.discount_amount))
+        order.net_cafe_revenue = max(0.0, float(order.net_cafe_revenue) - old_cafe_rev + new_cafe_rev)
+
         session.commit()
         session.refresh(order)
         return OrderRead.model_validate(order)
@@ -433,11 +582,18 @@ def void_order(order_id: uuid.UUID, reason: str, auth_pin: str) -> OrderRead:
         order.status = OrderStatus.VOIDED
         order.void_reason = reason
 
-        # Restore product stock for items in this order
+        # Restore product stock and linked raw stock ingredients for items in this order
         for item in order.items:
             product = session.query(Product).filter(Product.id == item.product_id).first()
             if product and product.stock_quantity is not None:
                 product.stock_quantity += item.quantity
+            _apply_raw_stock_delta(
+                session,
+                item.product_id,
+                item.addon_ids,
+                -item.quantity,
+                order.order_type,
+            )
 
         session.commit()
         session.refresh(order)

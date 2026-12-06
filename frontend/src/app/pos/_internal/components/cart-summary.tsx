@@ -1,4 +1,5 @@
 import { Clock, CreditCard, ShoppingBag } from "lucide-react";
+import { QuantityStepper } from "@/main/components/ui/quantity-stepper";
 import { POSCartItem } from "../../page";
 
 interface CartSummaryProps {
@@ -7,7 +8,7 @@ interface CartSummaryProps {
   customerName: string;
   setCustomerName: (val: string) => void;
   isSubmitting: boolean;
-  onQuantityChange: (index: number, delta: number) => void;
+  onSetQuantity: (index: number, nextQuantity: number) => void;
   onClearCart: () => void;
   onSaveOpenBill: () => void;
   onProceedCheckout: () => void;
@@ -19,7 +20,7 @@ export function CartSummary({
   customerName,
   setCustomerName,
   isSubmitting,
-  onQuantityChange,
+  onSetQuantity,
   onClearCart,
   onSaveOpenBill,
   onProceedCheckout,
@@ -86,24 +87,12 @@ export function CartSummary({
                   {item.itemNotes && (
                     <p className="text-[10px] text-slate-500">{item.itemNotes}</p>
                   )}
-                  <div className="flex items-center gap-2 mt-1">
-                    <button
-                      type="button"
-                      onClick={() => onQuantityChange(idx, -1)}
-                      className="w-5 h-5 bg-slate-100 rounded text-slate-700 font-bold text-[11px] hover:bg-slate-200 flex items-center justify-center cursor-pointer"
-                    >
-                      -
-                    </button>
-                    <span className="font-mono font-bold text-slate-900">
-                      {item.quantity}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onQuantityChange(idx, 1)}
-                      className="w-5 h-5 bg-slate-100 rounded text-slate-700 font-bold text-[11px] hover:bg-slate-200 flex items-center justify-center cursor-pointer"
-                    >
-                      +
-                    </button>
+                  <div className="mt-1">
+                    <QuantityStepper
+                      value={item.quantity}
+                      min={0}
+                      onChange={(nextQty) => onSetQuantity(idx, nextQty)}
+                    />
                   </div>
                 </div>
                 <div className="text-right shrink-0">

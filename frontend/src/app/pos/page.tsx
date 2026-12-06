@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import { SearchBar } from "@/main/components/ui/search-bar";
+import { QuantityStepper } from "@/main/components/ui/quantity-stepper";
 import { useGetPosProducts } from "./_internal/hooks/use-get-pos-products";
 import { POSProduct } from "./_internal/usecases/pos";
 
@@ -132,12 +133,11 @@ export default function POSPage() {
     setActiveProduct(null);
   };
 
-  const handleQuantityChange = (index: number, delta: number) => {
+  const handleSetQuantity = (index: number, nextQuantity: number) => {
     setCart((prev) => {
+      if (nextQuantity <= 0) return prev.filter((_, i) => i !== index);
       const updated = [...prev];
-      const newQty = updated[index].quantity + delta;
-      if (newQty <= 0) return updated.filter((_, i) => i !== index);
-      updated[index].quantity = newQty;
+      updated[index] = { ...updated[index], quantity: nextQuantity };
       return updated;
     });
   };
@@ -325,7 +325,7 @@ export default function POSPage() {
             customerName={customerName}
             setCustomerName={setCustomerName}
             isSubmitting={isSubmitting}
-            onQuantityChange={handleQuantityChange}
+            onSetQuantity={handleSetQuantity}
             onClearCart={handleClearCart}
             onSaveOpenBill={handleSaveOpenBill}
             onProceedCheckout={() => setIsCheckoutOpen(true)}
@@ -414,24 +414,12 @@ export default function POSPage() {
                             {item.itemNotes}
                           </p>
                         )}
-                        <div className="flex items-center gap-2 mt-1">
-                          <button
-                            type="button"
-                            onClick={() => handleQuantityChange(idx, -1)}
-                            className="w-5 h-5 bg-slate-100 rounded text-slate-700 font-bold text-[11px]"
-                          >
-                            -
-                          </button>
-                          <span className="font-mono font-bold text-slate-900">
-                            {item.quantity}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleQuantityChange(idx, 1)}
-                            className="w-5 h-5 bg-slate-100 rounded text-slate-700 font-bold text-[11px]"
-                          >
-                            +
-                          </button>
+                        <div className="mt-1">
+                          <QuantityStepper
+                            value={item.quantity}
+                            min={0}
+                            onChange={(nextQty) => handleSetQuantity(idx, nextQty)}
+                          />
                         </div>
                       </div>
                       <div className="text-right">
