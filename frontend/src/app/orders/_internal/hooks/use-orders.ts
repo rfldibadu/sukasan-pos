@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { AxiosResponse } from "axios";
+import { useSWRConfig } from "swr";
 import { axiosHttpPrivate, useSWRPrivateRequest } from "@/main/lib/axios";
 
 export type OrderPeriodFilter = "today" | "yesterday" | "history";
@@ -112,6 +113,56 @@ function normalizeOrdersResponse(
   return empty;
 }
 
+/**
+ * Matches every cached SWR key for order lists ("GET:/orders?..."), across all
+ * period/status/search/page combinations (and the notification bell's list).
+ */
+export function isOrdersListKey(key: unknown): boolean {
+  return typeof key === "string" && key.startsWith("GET:/orders");
+}
+
+/**
+ * Returns a copy of a cached orders list response with `updated` (the order
+ * returned by the server after an action) swapped in. If the order no longer
+ * matches the active status tab it is removed, and tab counts are adjusted.
+ * The list is re-fetched right after, so the server stays the source of truth.
+ */
+function patchOrderInResponse(
+  current: AxiosResponse<PaginatedOrdersPayload>,
+  updated: OrderData,
+  statusFilter: OrderStatusFilter
+): AxiosResponse<PaginatedOrdersPayload> {
+  const payload = current.data;
+  if (!payload || !Array.isArray(payload.items)) return current;
+
+  const previous = payload.items.find((o) => o.id === updated.id);
+  if (!previous) return current;
+
+  const stillMatchesTab =
+    statusFilter === "all" || updated.status === statusFilter;
+  const items = stillMatchesTab
+    ? payload.items.map((o) => (o.id === updated.id ? updated : o))
+    : payload.items.filter((o) => o.id !== updated.id);
+
+  const counts = { ...payload.counts };
+  if (previous.status !== updated.status) {
+    counts[previous.status] = Math.max(0, (counts[previous.status] ?? 0) - 1);
+    counts[updated.status] = (counts[updated.status] ?? 0) + 1;
+  }
+
+  return {
+    ...current,
+    data: {
+      ...payload,
+      items,
+      total_items: stillMatchesTab
+        ? payload.total_items
+        : Math.max(0, payload.total_items - 1),
+      counts,
+    },
+  };
+}
+
 export function formatOrderCode(order: OrderData): string {
   if (order.daily_order_number != null) {
     return `ORD-${String(1000 + order.daily_order_number)}`;
@@ -193,6 +244,48 @@ export function useOrders(params: UseOrdersParams = {}) {
 
   const normalized = useMemo(() => normalizeOrdersResponse(data), [data]);
 
+  const { mutate: globalMutate } = useSWRConfig();
+
+  // Always show fresh orders when the page is opened (a cached list could be up
+  // to the dedupe window old, e.g. right after placing an order on the POS page)
+  // and whenever the app/tab comes back to the foreground. Bound `mutate()`
+  // bypasses SWR's dedupe window. No polling: one request per event.
+  // (On a first visit with no cached list SWR already fetches, so skip it then.)
+  const hadCachedListOnMountRef = useRef(data !== undefined);
+  const hasRefreshedOnMountRef = useRef(false);
+  useEffect(() => {
+    if (!hasRefreshedOnMountRef.current) {
+      hasRefreshedOnMountRef.current = true;
+      if (hadCachedListOnMountRef.current) {
+        void mutate();
+      }
+    }
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void mutate();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [mutate]);
+
+  // After a successful action: show the server's updated order immediately
+  // (no waiting for a full list re-download), then mark every cached orders
+  // list stale so the visible one re-fetches in the background and the other
+  // tabs/periods re-fetch when opened.
+  const applyServerOrder = (updated: OrderData | undefined) => {
+    if (updated && typeof updated === "object" && "id" in updated) {
+      void mutate(
+        (current) =>
+          current ? patchOrderInResponse(current, updated, status) : current,
+        { revalidate: false }
+      );
+    }
+    void globalMutate(isOrdersListKey);
+  };
+
   // Settle an open bill (POST /orders/{id}/settle)
   const settleOrder = async (
     orderId: string,
@@ -212,7 +305,7 @@ export function useOrders(params: UseOrdersParams = {}) {
         `/orders/${orderId}/settle`,
         payload
       );
-      await mutate();
+      applyServerOrder(res.data);
       return res.data;
     } finally {
       setIsMutating(false);
@@ -226,7 +319,7 @@ export function useOrders(params: UseOrdersParams = {}) {
       const res = await axiosHttpPrivate.post<OrderData>(
         `/orders/${orderId}/complete`
       );
-      await mutate();
+      applyServerOrder(res.data);
       return res.data;
     } finally {
       setIsMutating(false);
@@ -249,7 +342,7 @@ export function useOrders(params: UseOrdersParams = {}) {
         `/orders/${orderId}/items`,
         { items }
       );
-      await mutate();
+      applyServerOrder(res.data);
       return res.data;
     } finally {
       setIsMutating(false);
@@ -268,7 +361,7 @@ export function useOrders(params: UseOrdersParams = {}) {
         `/orders/${orderId}/items/${itemId}`,
         { quantity }
       );
-      await mutate();
+      applyServerOrder(res.data);
       return res.data;
     } finally {
       setIsMutating(false);
@@ -282,7 +375,7 @@ export function useOrders(params: UseOrdersParams = {}) {
       const res = await axiosHttpPrivate.delete<OrderData>(
         `/orders/${orderId}/items/${itemId}`
       );
-      await mutate();
+      applyServerOrder(res.data);
       return res.data;
     } finally {
       setIsMutating(false);
@@ -301,7 +394,7 @@ export function useOrders(params: UseOrdersParams = {}) {
         `/orders/${orderId}/void`,
         { void_reason: voidReason, auth_pin: authPin }
       );
-      await mutate();
+      applyServerOrder(res.data);
       return res.data;
     } finally {
       setIsMutating(false);

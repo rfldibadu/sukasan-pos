@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from app.core.security import get_current_user
 from app.models.users import User
 from app.models.orders import OrderStatus
@@ -26,6 +26,7 @@ from app.services.orders_service import (
     get_order_by_id, 
     list_orders_with_pagination,
 )
+from app.services.push_service import notify_admins_new_order_by_id
 
 router = APIRouter()
 
@@ -33,10 +34,13 @@ router = APIRouter()
 @router.post("/orders")
 def create_order(
     payload: OrderCreateIn, 
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user)
 ):
     try:
         order = process_checkout(payload, current_user)
+        # Notify managers after the response is sent (never blocks the cashier)
+        background_tasks.add_task(notify_admins_new_order_by_id, order.id)
         return {
             "status": "success",
             "message": "Order placed successfully",

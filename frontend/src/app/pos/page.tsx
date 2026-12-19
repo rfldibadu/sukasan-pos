@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useSWRConfig } from "swr";
 import {
   ChevronUp,
   Clock,
@@ -19,6 +20,12 @@ import { CartSummary } from "./_internal/components/cart-summary";
 import { ItemCustomizerModal } from "./_internal/modals/item-customizer-modal";
 import { CheckoutModal } from "./_internal/modals/checkout-modal";
 import { useCreateOrder } from "./_internal/hooks/use-create-orders";
+import { isOrdersListKey } from "@/app/orders/_internal/hooks/use-orders";
+
+// Shown when the submit never reached/returned from the server: the order may
+// already be saved, so ask staff to check the Orders page before re-entering it.
+const NETWORK_FAILURE_NOTICE =
+  "Koneksi bermasalah — cek halaman Orders dulu sebelum mengulang pesanan.";
 
 export interface POSCartItem {
   product: POSProduct;
@@ -32,7 +39,15 @@ const POS_CART_STORAGE_KEY = "sukasan_pos_draft_cart_v1";
 export default function POSPage() {
   const { products, categories, category, setCategory, refreshProducts } =
     useGetPosProducts();
-  const { createOrder, isSubmitting } = useCreateOrder();
+  const { createOrder, isSubmitting, isLastFailureNetworkError } =
+    useCreateOrder();
+  const { mutate: globalMutate } = useSWRConfig();
+
+  // Mark every cached orders list stale so the Orders page (and the managers'
+  // notification bell) show the new order immediately instead of a cached list.
+  const invalidateOrderLists = () => {
+    void globalMutate(isOrdersListKey);
+  };
 
   const [cart, setCart] = useState<POSCartItem[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -189,8 +204,14 @@ export default function POSPage() {
       setCustomerName("");
       clearPersistedDraft();
       refreshProducts();
+      invalidateOrderLists();
     } else {
-      showNotice("Failed to save Open Bill. Check stock or server.", "error");
+      showNotice(
+        isLastFailureNetworkError()
+          ? NETWORK_FAILURE_NOTICE
+          : "Failed to save Open Bill. Check stock or server.",
+        "error"
+      );
     }
   };
 
@@ -229,9 +250,12 @@ export default function POSPage() {
       setCashReceived(0);
       clearPersistedDraft();
       refreshProducts();
+      invalidateOrderLists();
     } else {
       showNotice(
-        "Failed to submit order. Please check input or stock.",
+        isLastFailureNetworkError()
+          ? NETWORK_FAILURE_NOTICE
+          : "Failed to submit order. Please check input or stock.",
         "error"
       );
     }
@@ -448,7 +472,7 @@ export default function POSPage() {
                   className="w-full py-3 bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-900 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-colors disabled:opacity-50"
                 >
                   <Clock className="w-4 h-4 text-amber-800" />
-                  <span>Open Bill</span>
+                  <span>{isSubmitting ? "Menyimpan..." : "Open Bill"}</span>
                 </button>
                 <button
                   type="button"

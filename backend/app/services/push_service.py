@@ -6,10 +6,16 @@ from sqlalchemy.orm import Session
 from pywebpush import webpush, WebPushException
 
 from app.core.vapid import VAPID_INSTANCE, VAPID_PRIVATE_KEY_PEM, VAPID_CLAIM_EMAIL
+from app.db.database import SessionLocal
 from app.models.notifications import PushSubscription
+from app.models.orders import Order
 from app.models.users import User, UserRole
 
 logger = logging.getLogger("push_notifications")
+
+# Upper bound for a single push-service HTTP call so a slow/unreachable push
+# service can never hang the caller indefinitely.
+PUSH_REQUEST_TIMEOUT_SECONDS = 10
 
 
 def send_single_push(db: Session, sub: PushSubscription, payload: dict) -> bool:
@@ -35,6 +41,7 @@ def send_single_push(db: Session, sub: PushSubscription, payload: dict) -> bool:
             vapid_claims={"sub": VAPID_CLAIM_EMAIL},
             ttl=86400,  # 24 hours queue retention for offline devices
             headers={"Urgency": "high"},
+            timeout=PUSH_REQUEST_TIMEOUT_SECONDS,
         )
         status_code = getattr(res, "status_code", 200)
         logger.info(f"[WebPush] Successfully delivered to {sub.device_name or 'device'} ({sub.endpoint[:40]}... status={status_code})")
@@ -103,6 +110,21 @@ def notify_admins_new_order(order, db: Session):
     }
 
     broadcast_push_to_users(db, manager_ids, payload)
+
+
+def notify_admins_new_order_by_id(order_id: uuid.UUID) -> None:
+    """
+    Background-safe wrapper around notify_admins_new_order.
+    Opens its own DB session so it can run after the HTTP response has been sent
+    (e.g. via FastAPI BackgroundTasks) without delaying the cashier's checkout.
+    """
+    try:
+        with SessionLocal() as session:
+            order = session.get(Order, order_id)
+            if order:
+                notify_admins_new_order(order, session)
+    except Exception as push_err:
+        print(f"[PushNotification] Order notify notice: {push_err}")
 
 
 def notify_finance_expense(expense_title: str, amount: float, expense_id: str, db: Session):

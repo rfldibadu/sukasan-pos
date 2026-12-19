@@ -13,7 +13,6 @@ from app.models.products import Product, ProductIngredient, ItemType
 from app.models.settings import AppSetting
 from app.models.stocks import RawStock
 from app.models.users import User
-from app.services.push_service import notify_admins_new_order
 from app.schemas.orders_schema import (
     OrderCreateIn, 
     OrderRead, 
@@ -217,11 +216,8 @@ def process_checkout(order_data: OrderCreateIn, current_user: User) -> OrderRead
         session.commit()
         session.refresh(db_order)
 
-        try:
-            notify_admins_new_order(db_order, session)
-        except Exception as push_err:
-            print(f"[PushNotification] Order notify notice: {push_err}")
-
+        # Manager push notifications are dispatched by the router as a background
+        # task (after the response is sent) so checkout is never delayed by push services.
         return OrderRead.model_validate(db_order)
 
 

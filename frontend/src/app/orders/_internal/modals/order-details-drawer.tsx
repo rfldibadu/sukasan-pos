@@ -291,8 +291,10 @@ export function OrderDetailsDrawer({
               onClick={onCompletePaidOrder}
               className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shadow-sm cursor-pointer disabled:opacity-50"
             >
-              <CheckCircle className="w-4 h-4" /> Selesaikan Pesanan (Mark
-              Completed)
+              <CheckCircle className="w-4 h-4" />{" "}
+              {isMutating
+                ? "Memproses..."
+                : "Selesaikan Pesanan (Mark Completed)"}
             </button>
           )}
 
